@@ -1,0 +1,6 @@
+clave,clasificacion,descripcion
+3,CASO DE INFLUENZA CONFIRMADO,Confirmado aplica cuando el caso tiene muestra de laboratorio PCR y resultó positiva a Influenza.
+4,INVÁLIDO POR LABORATORIO,Inválido aplica cuando al caso se le tomó muestra de laboratorio PCR y esta resultó no válida.
+5,NO REALIZADO POR LABORATORIO,No realizado aplica cuando al caso se le tomó muestra de laboratorio PCR y esta no se procesó.
+6,CASO SOSPECHOSO,"Sospechoso aplica cuando el caso no se le tomó muestra PCR, o se le tomó muestra de laboratorio PCR y está pendiente de resultado."
+7,NEGATIVO A INFLUENZA,Negativo aplica cuando al caso se le tomo muestra de laboratorio PCR y ésta resultó negativa a influenza o positiva a cualquier otro virus respiratorio.

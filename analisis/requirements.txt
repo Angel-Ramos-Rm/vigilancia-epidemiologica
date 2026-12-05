@@ -1,0 +1,4 @@
+numpy
+scipy
+matplotlib
+pymysql>=1.1
