@@ -1,7 +1,7 @@
 .env
 __pycache__/
 *.pyc
-.venv
+.venv/
 informe.pdf
 .DS_Store
 datos/raw/

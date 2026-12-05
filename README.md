@@ -48,7 +48,7 @@ pip install numpy scipy matplotlib pymysql
 python analisis/ajuste_sir.py --desde 202010 --hasta 202045
 ```
 
-Ajusta β, la fracción de infecciones confirmadas (ρ) y los infecciosos iniciales sobre una ventana de semanas ISO, con γ y la población fijos. Imprime R₀, ρ y la bondad de ajuste, y guarda la gráfica en `analisis/ajuste_sir.png`. Elige ventanas que incluyan el pico de una ola, y revisa la sensibilidad a `--gamma` (D-30): R² no detecta un γ equivocado.
+Ajusta β, la fracción de infecciones confirmadas (ρ) y los infecciosos iniciales sobre una ventana de semanas ISO, con γ y la población fijos. Imprime R₀, ρ y la bondad de ajuste, y guarda la gráfica en `analisis/ajuste_sir.png`. Elige ventanas que incluyan el pico de una ola, y revisa la sensibilidad a `--gamma` y `--s0` (D-30): R² no detecta un supuesto equivocado. Si la ventana arranca después de otra ola, baja `--s0` (por ejemplo 0.8).
 
 ## Estructura
 

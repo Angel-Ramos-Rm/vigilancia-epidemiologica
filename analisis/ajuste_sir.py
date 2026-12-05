@@ -5,10 +5,11 @@ Modelo (tiempo en semanas):  dS/dt = -beta*S*I/N     dI/dt = beta*S*I/N - gamma*
 Lo observado cada semana es  rho * (nuevos infectados de esa semana),  donde rho es la fraccion
 de infecciones que llegan a ser confirmadas (subregistro). Ver docs/decisiones.md, D-30.
 
-Parametros ajustados: beta, rho, I0.   Fijos (supuestos declarados): gamma y N.
+Parametros ajustados: beta, rho, I0.   Fijos (supuestos declarados): gamma, N y S0.
 Uso:
   python analisis/ajuste_sir.py --desde 202010 --hasta 202045
   python analisis/ajuste_sir.py --desde 202010 --hasta 202045 --gamma 1.4 --salida analisis/sir_2020.png
+  python analisis/ajuste_sir.py --desde 202027 --hasta 202046 --s0 0.8     # ola que arranca tras otra previa
 Requiere: numpy, scipy, matplotlib, pymysql.
 """
 import argparse
@@ -66,36 +67,42 @@ def leer_serie(enfermedad, desde, hasta, municipio):
     return fechas, np.array(casos)
 
 
-def incidencia(logp, n_sem, N, gamma):
+def incidencia(logp, n_sem, N, gamma, s0=1.0):
     beta, rho, i0 = np.exp(logp)
+    i0 = min(i0, 0.9 * s0 * N)               # nunca mas infecciosos que susceptibles
     def f(y, _t):
         s, i = y
         nuevos = beta * s * i / N
         return [-nuevos, nuevos - gamma * i]
-    y = odeint(f, [N - i0, i0], np.arange(n_sem + 1), rtol=1e-8, atol=1e-8)
+    y = odeint(f, [s0 * N - i0, i0], np.arange(n_sem + 1), rtol=1e-8, atol=1e-8)
     return rho * (-np.diff(y[:, 0])), y
 
 
-def ajustar(casos, N, gamma):
+def ajustar(casos, N, gamma, s0=1.0):
     n = len(casos)
     rho0 = float(np.clip(casos.sum() / (0.3 * N), 1e-4, 0.9))
     i00 = max(1.0, casos[0] / rho0 / gamma)
-    cotas = (np.log([0.05, 1e-4, 1.0]), np.log([8.0, 1.0, 0.01 * N]))
+    # I0 puede ser grande si la ventana arranca a mitad de una ola y rho es pequeno (D-30)
+    cotas = (np.log([0.05, 1e-4, 1.0]), np.log([8.0, 1.0, 0.2 * N]))
+    margen = 1e-6
+
     def residuos(p):
         # clip: al integrar, la diferencia de S puede salir -1e-12 por error numerico y sqrt daria NaN
-        return np.sqrt(np.clip(incidencia(p, n, N, gamma)[0], 0, None)) - np.sqrt(casos)
+        return np.sqrt(np.clip(incidencia(p, n, N, gamma, s0)[0], 0, None)) - np.sqrt(casos)
 
-    mejor = None
+    mejor, ultimo_error = None, None
     for factor in (1.1, 1.5, 2.0, 3.0):                 # varios arranques: evita minimos locales
         x0 = np.log([gamma * factor, rho0, i00])
+        x0 = np.clip(x0, cotas[0] + margen, cotas[1] - margen)   # el arranque debe caer dentro de las cotas
         try:
             r = least_squares(residuos, x0, bounds=cotas)
-        except ValueError:
-            continue                                     # arranque inviable; se prueba el siguiente
+        except ValueError as e:
+            ultimo_error = e
+            continue
         if mejor is None or r.cost < mejor.cost:
             mejor = r
     if mejor is None:
-        sys.exit("El ajuste no pudo arrancar con ningun punto inicial. Prueba otra ventana o otro --gamma.")
+        sys.exit(f"El ajuste no pudo arrancar con ningun punto inicial. Ultimo error: {ultimo_error}")
     return mejor, cotas
 
 
@@ -108,6 +115,9 @@ def main():
     ap.add_argument("--poblacion", type=int, default=POBLACION_MICHOACAN)
     ap.add_argument("--gamma", type=float, default=1.0,
                     help="tasa de recuperacion por semana (1.0 = periodo infeccioso de 7 dias; supuesto)")
+    ap.add_argument("--s0", type=float, default=1.0,
+                    help="fraccion de la poblacion susceptible al inicio de la ventana (1.0 = nadie inmune; "
+                         "baja este valor si la ventana arranca despues de una ola previa; supuesto)")
     ap.add_argument("--salida", type=Path, default=RAIZ / "analisis" / "ajuste_sir.png")
     a = ap.parse_args()
 
@@ -117,18 +127,19 @@ def main():
     if n < 8:
         print("AVISO: ventana de menos de 8 semanas; el ajuste sera poco confiable.")
 
-    r, cotas = ajustar(casos, a.poblacion, a.gamma)
+    r, cotas = ajustar(casos, a.poblacion, a.gamma, a.s0)
     beta, rho, i0 = np.exp(r.x)
-    modelo, y = incidencia(r.x, n, a.poblacion, a.gamma)
+    modelo, y = incidencia(r.x, n, a.poblacion, a.gamma, a.s0)
     modelo = np.clip(modelo, 0, None)
     sse = float(np.sum((casos - modelo) ** 2))
     r2 = 1 - sse / float(np.sum((casos - casos.mean()) ** 2))
     rmse = (sse / n) ** 0.5
-    ataque = 1 - y[-1, 0] / a.poblacion
+    ataque = (y[0, 0] - y[-1, 0]) / a.poblacion
 
     print("\nParametros ajustados")
     print(f"  beta  = {beta:.3f} por semana")
     print(f"  gamma = {a.gamma:.3f} por semana (FIJO, supuesto)")
+    print(f"  S0    = {100 * a.s0:.0f}% de la poblacion susceptible al inicio (FIJO, supuesto)")
     print(f"  R0    = beta/gamma = {beta / a.gamma:.2f}")
     print(f"  rho   = {rho:.4f}  (se confirma ~1 de cada {1 / rho:,.0f} infecciones)")
     print(f"  I0    = {i0:,.0f} infecciosos al inicio")
@@ -143,7 +154,7 @@ def main():
 
     fig, ax = plt.subplots(figsize=(10, 4.5))
     ax.bar(fechas, casos, width=6, color="#9ecae1", label="Confirmados (observado)")
-    ax.plot(fechas, modelo, color="#d62728", lw=2, label=f"SIR (R0={beta / a.gamma:.2f}, R²={r2:.2f})")
+    ax.plot(fechas, modelo, color="#d62728", lw=2, label=f"SIR (R0={beta / a.gamma:.2f}, R²={r2:.2f}, S0={100 * a.s0:.0f}%)")
     ax.set_ylabel("Casos nuevos por semana")
     ax.set_title("Ajuste SIR a la serie semanal de casos confirmados")
     ax.legend(); fig.autofmt_xdate(); fig.tight_layout()
