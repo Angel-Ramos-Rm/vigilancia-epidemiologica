@@ -39,3 +39,12 @@ Generado por `consultas/optimizar.py` el 2026-12-05. Datos: `caso` 108,388 filas
 ## Lectura
 
 Regla para leer la tabla: cuenta como mejora atribuible al índice solo si la columna «¿Usa un índice nuevo?» dice **sí**. Diferencias de ±10% son ruido de medición.
+
+- **Ganancias reales por alta selectividad e índice cubriente (`idx_caso_clas_def` e `idx_caso_clas_fecha`):**
+  - **Q11 (6.29x, de 183.0 ms a 29.1 ms):** Es la mayor aceleración del conjunto. El filtro `clasificacion_covid_id IN (1, 2, 3) AND fecha_defuncion IS NOT NULL` selecciona apenas 3,568 defunciones de 108,388 filas (3.3% de la tabla), por lo que el acceso `range` sobre `idx_caso_clas_def` evita leer más del 96% de los registros.
+  - **Q12 (2.00x, de 577.7 ms a 289.0 ms):** Aunque recorre todos los casos estudiados sin filtro `WHERE`, `idx_caso_clas_fecha` contiene exactamente las únicas dos columnas consultadas (`clasificacion_covid_id` y `fecha_sintomas`). MySQL lo utiliza como **índice cubriente** (`index`), resolviendo la agregación sin acceder a las páginas de datos de la tabla principal.
+  - **Q07 (1.37x, de 127.0 ms a 92.6 ms):** Aprovecha `range` sobre `idx_caso_clas_fecha` para leer los confirmados ya ordenados por fecha de síntomas.
+- **Límite de selectividad en índices secundarios (Q04, Q06, Q18):** Los casos confirmados representan el **40.8%** de la tabla (44,173 de 108,388 filas). En tablas que caben en memoria (*InnoDB Buffer Pool*), filtrar por una condición que devuelve más del 40% de las filas mediante `range` tiene un costo similar al escaneo secuencial (`ALL`), por lo que Q04 (`1.05x`), Q18 (`1.00x`) y Q06 (`0.88x`) no muestran ganancias significativas pese a usar el índice.
+- **Cambios de plan no atribuibles a índices nuevos (Q02):** La mejora de **3.69x** en Q02 (`1340.8 ms` → `363.6 ms`) no proviene del uso de `idx_caso_clas_fecha` ni `idx_caso_clas_def`, sino de que el optimizador invirtió el orden del `JOIN` tras actualizar estadísticas (pasando de buscar en `caso` por `fk_caso_paciente` a escanear `caso` y cruzar hacia `paciente` por llave primaria).
+
+Regla para leer la tabla: cuenta como mejora atribuible al índice solo si la columna «¿Usa un índice nuevo?» dice **sí**. Diferencias de ±10% son ruido de medición.
