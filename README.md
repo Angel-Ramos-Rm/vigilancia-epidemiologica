@@ -1,109 +1,192 @@
-# Sistema de vigilancia epidemiológica
+# Sistema de Vigilancia Epidemiológica y Modelado SIR (Michoacán)
 
-Base de datos relacional en MySQL 8 para analizar casos notificados de enfermedades respiratorias (COVID-19 e influenza) con los datos abiertos reales de la Dirección General de Epidemiología: incidencia, letalidad y brotes por municipio y semana. Incluye un ETL con validación y una serie semanal lista para ajustar modelos tipo SIR.
+Sistema de base de datos relacional en **MySQL 8.0** (desplegado sobre Docker) para la ingesta, validación, auditoría y consulta de los datos abiertos de enfermedades respiratorias (COVID-19 e influenza) de la Dirección General de Epidemiología (DGE), integrado con un módulo numérico en Python para el ajuste de modelos compartimentales **SIR**.
 
-Proyecto final de *Administración y manejo de bases de datos* (UMSNH).
+## Alcance del proyecto
 
-## Inicio rápido
+* **Cobertura geográfica y temporal:** Registros de residentes en Michoacán (`entidad_res = 16`) correspondientes a los cierres oficiales de **2020** (`COVID19MEXICO2020.csv`) y **2023–2024** (`COVID19MEXICO.csv`), con un total de **108,388 personas estudiadas** y **44,173 casos confirmados de COVID-19**.
+* **Modelado matemático:** Estimación de la tasa de transmisión ($\beta$), fracción de detección ($\rho$), infecciosos iniciales ($I_0$) y número reproductivo efectivo ($R_0$) por ventanas epidémicas sobre la vista semanal `v_serie_semanal` ($N = 4,748,846$, Censo INEGI 2020).
+* **Extensibilidad:** La tabla `poblacion_municipio` queda definida en el esquema físico (`sql/01_schema.sql`) con integridad referencial completa para incorporar proyecciones demográficas y calcular tasas ajustadas por cada 100,000 habitantes en etapas posteriores.
 
-Requisitos: Docker y Docker Compose.
+## Estructura del repositorio
 
-```bash
-git clone https://github.com/Angel-Ramos-Rm/vigilancia-epidemiologica.git
-cd vigilancia-epidemiologica
-cp .env.example .env
-docker compose up -d
+```text
+vigilancia-epidemiologica/
+├── analisis/
+│   ├── ajuste_sir.py                  # Ajuste numérico del modelo SIR sobre v_serie_semanal
+│   ├── requirements.txt               # Dependencias de modelado (numpy, scipy, matplotlib, pymysql)
+│   ├── resultados_sir.md              # Tabla de sensibilidad de R0 y lectura epidemiológica (2020)
+│   └── sir_2020_*.png                 # Gráficas de ajuste y sensibilidad por ola
+├── consultas/
+│   └── consultas.sql                  # 18 consultas analíticas (CTEs, ventanas, JOINs, subconsultas)
+├── datos/
+│   ├── catalogos/                     # Catálogos oficiales DGE en CSV (entidades, municipios, pruebas)
+│   └── generar_catalogos_sql.py       # Generador de sql/02_catalogos.sql por lotes
+├── docs/
+│   ├── consultas_resultados.md        # Tiempos de ejecución, salidas e interpretaciones (Q01-Q18)
+│   ├── decisiones.md                  # Bitácora de 30 decisiones de diseño y supuestos (D-01 a D-30)
+│   ├── diagrama_er.md                 # Modelo entidad-relación documentado
+│   └── optimizacion.md                # Planes de ejecución EXPLAIN y tiempos antes/después
+├── etl/
+│   ├── cargar_covid.py                # Extractor en streaming e invocador transaccional del ETL
+│   ├── requirements.txt               # Dependencias del ETL (pymysql)
+│   └── transformar.sql                # Validación, deduplicación y carga masiva desde stg_covid
+├── sql/
+│   ├── 01_schema.sql                  # 20 tablas en 3FN, restricciones CHECK/UNIQUE/FK y particiones
+│   ├── 02_catalogos.sql               # 32 estados, 2,465 municipios y catálogos clínicos oficiales
+│   ├── 03_vistas.sql                  # Vistas v_caso_enfermedad, v_caso_covid y v_serie_semanal
+│   ├── 04_indices.sql                 # Índices secundarios evaluados con EXPLAIN
+│   ├── 05_procedimientos_triggers.sql # Validación de fechas futuras, bitácora JSON y SPs atómicos
+│   └── 06_roles.sql                   # Roles (admin, etl, capturista, analista) y privilegios
+├── tests/
+│   └── pruebas_integridad.sql         # Batería de pruebas negativas y de cascada con ROLLBACK
+├── .env.example                       # Plantilla de variables de entorno para Docker y Python
+├── docker-compose.yml                 # Servicio MySQL 8.0 enlazado a 127.0.0.1:3306
+├── Makefile                           # Automatización de tareas para sistemas Unix
+└── README.md
 ```
 
-Consola SQL:
+## Requisitos previos
 
-```bash
-make shell
-```
+* **Docker** y **Docker Compose** (v2 o superior).
+* **Python 3.10+** con soporte para entornos virtuales (`venv`).
+* **Archivos abiertos de la DGE** ubicados en `datos/` (`COVID19MEXICO2020.csv` y `COVID19MEXICO.csv`) si se desea reproducir la ingesta completa desde cero.
 
-Recargar todo desde cero (borra los datos):
+## Ejecución en Linux y macOS (zsh / bash)
 
-```bash
-make reset
-```
+En sistemas Unix el proyecto dispone de un `Makefile` que encapsula los comandos de Docker, rutas con separador `/` y el entorno virtual `.venv`.
 
-## Cargar datos reales de la DGE
+### 1. Configuración e inicialización de la base de datos
 
-1. Descarga un archivo de cierre en [Bases históricas de la DGE](https://www.gob.mx/salud/documentos/datos-abiertos-bases-historicas-direccion-general-de-epidemiologia), descomprímelo en `datos/raw/`.
-2. Carga solo Michoacán (clave `16`):
+```zsh
+# Crear archivo de credenciales y levantar el contenedor MySQL 8.0
+make setup
+make up
 
-```bash
+# Crear entorno virtual e instalar dependencias de ETL y análisis
 make venv
-make etl-michoacan CSV=datos/raw/COVID19MEXICO2020.csv
+.venv/bin/pip install -r analisis/requirements.txt
 ```
 
-Para todo el país: `.venv/bin/python etl/cargar_covid.py <archivo.csv> --entidad todos`.
+Al levantarse por primera vez con el volumen vacío, MySQL ejecuta automáticamente los scripts en `sql/`. Si necesitas reaplicar manualmente los scripts SQL en orden alfabético:
 
-El ETL imprime cuántas filas cargó, rechazó y duplicó, con el motivo. Volver a ejecutar el mismo archivo no duplica datos.
+```zsh
+make schema
+```
 
-## Ajuste del modelo SIR
+### 2. Regeneración de catálogos e ingesta ETL
+
+```zsh
+# (Opcional) Regenerar sql/02_catalogos.sql a partir de datos/catalogos/*.csv
+make catalogos
+
+# Cargar datos de Michoacán (entidad 16) de forma transaccional e idempotente
+make etl-michoacan CSV=datos/COVID19MEXICO2020.csv
+make etl-michoacan CSV=datos/COVID19MEXICO.csv
+```
+
+### 3. Utilidades de administración en Unix
+
+```zsh
+make shell   # Abrir consola interactiva mysql> dentro del contenedor
+make down    # Detener el contenedor conservando los datos
+make reset   # Eliminar volumen de datos y reconstruir la base desde cero
+```
+
+## Ejecución en Windows (PowerShell)
+
+En Windows no se requiere `make`. Todos los scripts de Python utilizan `pathlib.Path` y resuelven rutas automáticamente, pero en **PowerShell** debe tenerse en cuenta que los entornos virtuales se activan desde `.venv\Scripts\` y que el operador de redirección `<` está reservado (se sustituye por `Get-Content ... | docker exec -i ...`).
+
+### 1. Configuración e inicialización de la base de datos
+
+```powershell
+# Copiar variables de entorno (editar contraseñas si se desea)
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+
+# Levantar el contenedor MySQL 8.0 en segundo plano
+docker compose up -d
+
+# Crear y activar entorno virtual de Python
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+# Instalar dependencias de ETL y análisis
+pip install -r etl\requirements.txt -r analisis\requirements.txt
+```
+
+Para aplicar o reaplicar manualmente un script SQL desde PowerShell (cargando las variables de `.env`):
+
+```powershell
+Get-Content .env | ForEach-Object {
+    if ($_ -match '^([^#][^=]+)=(.*)$') {
+        [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), 'Process')
+    }
+}
+
+Get-Content sql\05_procedimientos_triggers.sql -Raw | docker exec -i vigilancia_mysql mysql -u"$env:MYSQL_USER" -p"$env:MYSQL_PASSWORD" "$env:MYSQL_DATABASE"
+```
+
+### 2. Regeneración de catálogos e ingesta ETL
+
+```powershell
+# (Opcional) Regenerar sql\02_catalogos.sql
+python datos\generar_catalogos_sql.py
+
+# Cargar datos de Michoacán (entidad 16)
+python etl\cargar_covid.py datos\COVID19MEXICO2020.csv --entidad 16
+python etl\cargar_covid.py datos\COVID19MEXICO.csv --entidad 16
+```
+
+### 3. Utilidades de administración en Windows
+
+```powershell
+# Abrir consola interactiva mysql>
+docker exec -it vigilancia_mysql mysql -u"$env:MYSQL_USER" -p"$env:MYSQL_PASSWORD" "$env:MYSQL_DATABASE"
+
+# Detener contenedor conservando datos / reiniciar desde cero destruyendo volumen
+docker compose down
+docker compose down -v; docker compose up -d
+```
+
+## Pruebas de integridad y modelado SIR
+
+Los siguientes comandos funcionan tanto en **Linux/macOS** (usando `/`) como en **Windows** (usando `\`) una vez activado el entorno virtual `.venv`.
+
+### Pruebas automatizadas de restricciones
+
+Ejecuta inserciones inválidas dentro de una transacción con `ROLLBACK` final para verificar códigos de error `CHECK` (`3819`), `UNIQUE` (`1062`), llaves foráneas (`1452`, `1451`) y borrado en cascada (`ON DELETE CASCADE`) sin alterar los registros reales:
+
+```zsh
+# Linux / macOS
+source .env && docker exec -i vigilancia_mysql mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" --force "$MYSQL_DATABASE" < tests/pruebas_integridad.sql
+```
+
+```powershell
+# Windows (PowerShell)
+Get-Content tests\pruebas_integridad.sql -Raw | docker exec -i vigilancia_mysql mysql -u"$env:MYSQL_USER" -p"$env:MYSQL_PASSWORD" --force "$env:MYSQL_DATABASE"
+```
+
+### Ajuste del modelo compartimental SIR
 
 ```bash
-pip install numpy scipy matplotlib pymysql
-python analisis/ajuste_sir.py --desde 202010 --hasta 202045
+# Ajuste base sobre la primera ola de 2020 (semanas ISO 202011 a 202026)
+python analisis/ajuste_sir.py --desde 202011 --hasta 202026 --gamma 1.0 --salida analisis/sir_2020_A.png
+
+# Análisis de sensibilidad sobre la segunda ola de 2020 asumiendo 85% de susceptibles iniciales
+python analisis/ajuste_sir.py --desde 202027 --hasta 202046 --gamma 1.0 --s0 0.85 --salida analisis/sir_2020_B_s0.85.png
 ```
 
-Ajusta β, la fracción de infecciones confirmadas (ρ) y los infecciosos iniciales sobre una ventana de semanas ISO, con γ y la población fijos. Imprime R₀, ρ y la bondad de ajuste, y guarda la gráfica en `analisis/ajuste_sir.png`. Elige ventanas que incluyan el pico de una ola, y revisa la sensibilidad a `--gamma` y `--s0` (D-30): R² no detecta un supuesto equivocado. Si la ventana arranca después de otra ola, baja `--s0` (por ejemplo 0.8).
+## Estado del proyecto
 
-## Estructura
-
-```
-sql/        scripts numerados; se ejecutan en orden al crear el contenedor
-etl/        cargar_covid.py (extracción y staging) + transformar.sql (limpieza y carga)
-datos/      catálogos oficiales en CSV y generador de sql/02_catalogos.sql
-analisis/   ajuste del modelo SIR
-consultas/  consultas documentadas y demos de transacciones (se ejecutan a mano)
-tests/      pruebas de integridad
-docs/       decisiones de diseño, diagrama ER, informe
-```
-
-## Documentación
-
-- [Decisiones de diseño](docs/decisiones.md): qué se hizo, por qué y qué problemas aparecieron
-- [Diagrama ER](docs/diagrama_er.md)
-
-## Avance
-
-- [x] Entorno Docker
-- [x] Esquema v2 sobre datos reales y catálogos oficiales de la DGE
-- [x] ETL con staging, validación, rechazos y transacción (probado con datos de muestra)
-- [x] Vistas: enfermedad confirmada y serie semanal para SIR
-- [x] Pruebas de integridad
-- [x] Primera carga con archivos reales (Michoacán: 2020 y 2023-2024, 108,388 casos)
-- [ ] Cargar 2021 y 2022 (segunda ola, Delta y Ómicron)
-- [ ] Población (CONAPO) para calcular tasas
-- [ ] Índices y optimización (`EXPLAIN` antes y después)
-- [ ] Triggers, procedimientos y transacciones de aplicación
-- [ ] Roles y permisos
-- [ ] 15+ consultas documentadas
-- [ ] Generador de datos sintéticos (modo demo, sin descargar nada)
-- [x] Script de ajuste SIR (`analisis/ajuste_sir.py`), validado con una serie sintética
-- [ ] Ajuste SIR sobre los datos reales
-- [ ] Informe final
-
-## Solución de problemas
-
-**`permission denied while trying to connect to the docker API`**: tu usuario no está en el grupo `docker`.
-
-```bash
-sudo usermod -aG docker $USER && newgrp docker
-```
-
-**El contenedor se reinicia sin parar** (`docker logs vigilancia_mysql` dice *Database is uninitialized and password option is not specified*): falta el archivo `.env`.
-
-```bash
-cp .env.example .env && docker compose down -v && docker compose up -d
-```
-
-**`ERROR 1045: Access denied` justo después de `docker compose up`**: MySQL sigue inicializando (carga los catálogos). Espera a que esto imprima `listo`:
-
-```bash
-for i in $(seq 1 90); do docker exec vigilancia_mysql mysql -uangel -pangel123 vigilancia -e "SELECT 1 FROM etl_carga LIMIT 1" >/dev/null 2>&1 && echo listo && break; sleep 2; done
-```
-
-**Cambié algo en `sql/` y no pasa nada**: MySQL solo ejecuta `sql/` cuando el volumen está vacío. `make reset` recrea todo (borra los datos de la base).
+* [x] Entorno Docker (`MySQL 8.0` en `127.0.0.1:3306` con `utf8mb4`)
+* [x] Esquema relacional en 3FN (`sql/01_schema.sql`), diagrama E-R (`docs/diagrama_er.md`) y catálogos oficiales (`sql/02_catalogos.sql`)
+* [x] Pipeline ETL transaccional e idempotente con *staging* y bitácora de rechazos (`etl/`)
+* [x] Vistas analíticas de enfermedad confirmada y serie semanal ISO (`sql/03_vistas.sql`)
+* [x] Pruebas de integridad referencial y de dominio (`tests/pruebas_integridad.sql`)
+* [x] Carga de datos reales de Michoacán: cohortes 2020 y 2023–2024 (108,388 registros)
+* [x] Índices secundarios y medición de rendimiento con `EXPLAIN` (`sql/04_indices.sql`, `docs/optimizacion.md`)
+* [x] Triggers de validación temporal y auditoría JSON, y procedimientos transaccionales (`sql/05_procedimientos_triggers.sql`)
+* [x] Roles y privilegios por perfil de usuario (`sql/06_roles.sql`)
+* [x] 18 consultas analíticas documentadas e interpretadas (`consultas/consultas.sql`, `docs/consultas_resultados.md`)
+* [x] Script de ajuste numérico SIR (`analisis/ajuste_sir.py`) y análisis de sensibilidad sobre datos reales (`analisis/resultados_sir.md`)
+* [ ] Informe técnico final

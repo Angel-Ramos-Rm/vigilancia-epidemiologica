@@ -34,3 +34,11 @@ catalogos:    ## regenera sql/02_catalogos.sql desde datos/catalogos/*.csv
 
 etl-michoacan: ## carga un CSV de la DGE solo de Michoacan: make etl-michoacan CSV=datos/raw/COVID19MEXICO.csv
 > .venv/bin/python etl/cargar_covid.py $(CSV) --entidad 16
+
+.PHONY: consultas optimizar
+
+consultas:    ## ejecuta las 18 consultas y escribe docs/consultas_resultados.md
+> .venv/bin/python consultas/ejecutar.py
+
+optimizar:    ## mide con y sin indices y escribe docs/optimizacion.md
+> .venv/bin/python consultas/optimizar.py
