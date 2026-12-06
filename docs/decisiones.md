@@ -34,6 +34,9 @@ Cada entrada responde: **qué problema había, qué alternativas se consideraron
 | D-28 | Varios NULL en `id_registro_origen` |
 | D-29 | Healthcheck por TCP, no por socket |
 | D-30 | Ajuste SIR sobre una ventana de la serie semanal |
+| D-31 | Vista simple `v_caso_covid` para las consultas |
+| D-32 | Índices medidos, no supuestos |
+| D-33 | Datos sintéticos etiquetados y borrables |
 
 ---
 
@@ -201,3 +204,22 @@ Cada entrada responde: **qué problema había, qué alternativas se consideraron
 - **Solución:** cota de I₀ subida a 20% de N, arranque recortado dentro de las cotas, y el mensaje de error ahora conserva la causa. Se agrega el parámetro fijo `--s0` (fracción susceptible al inicio de la ventana), porque una ola que empieza después de otra no parte de una población totalmente susceptible.
 - **Validación:** serie sintética con ventana que arranca después del pico (semana 202030; S₀ real = 0.82, R₀ real = 1.50). Con S₀ = 1.0 salió R₀ = 1.30; con S₀ = 0.82, R₀ = 1.59. **R² fue 1.000 en ambos casos**, igual que con γ: la bondad de ajuste no distingue entre supuestos, así que S₀ también se reporta como rango.
 
+### D-31: Vista simple `v_caso_covid` para las consultas
+- **Problema:** `v_caso_enfermedad` (D-26) combina COVID e influenza con `UNION ALL`, y MySQL no puede fusionar una vista con `UNION` en la consulta: la materializa antes de filtrar. Las consultas sobre COVID no aprovecharían los índices de `caso`.
+- **Decisión:** vista aparte `v_caso_covid` (`SELECT * FROM caso WHERE clasificacion_covid_id IN (1, 2, 3)`), que MySQL sí fusiona. `v_caso_enfermedad` se conserva para análisis multi-enfermedad.
+- **Verificación:** los planes de Q06 y Q07 muestran `range idx_caso_clas_fecha` sobre la vista: la vista se fusionó y el índice se usó.
+
+### D-32: Índices medidos, no supuestos
+- **Problema:** agregar índices por intuición puede no ayudar, o incluso empeorar consultas. La rúbrica pide mostrar el efecto de la optimización.
+- **Método:** `consultas/optimizar.py` mide cada consulta sin y con los índices de `sql/04_indices.sql`, alternándolos entre `INVISIBLE` y `VISIBLE` (MySQL 8) para no borrar nada. Mediana de 5 ejecuciones tras un calentamiento, más el plan de `EXPLAIN` y si la consulta usa realmente un índice nuevo. Resultado real en `docs/optimizacion.md`.
+- **Decisión:** dos índices compuestos sobre `caso`: `(clasificacion_covid_id, fecha_sintomas)` y `(clasificacion_covid_id, fecha_defuncion)`.
+- **Medido con datos sintéticos de 110 mil casos** (en un entorno distinto al tuyo; los tiempos reales salen de `docs/optimizacion.md`):
+  - `(clasificacion_covid_id, fecha_sintomas)`: series semanales Q06 y Q07, de ~33 ms a ~17.5 ms (1.9x); el plan pasa de `ALL` a `range`.
+  - `(clasificacion_covid_id, fecha_defuncion)`: Q11 de ~25 ms a ~4.5 ms (5.5x); Q04, Q05 y Q18 mejoran entre 5% y 15%.
+- **Evaluados y descartados:**
+  - Un índice solo sobre `fecha_sintomas`: no mejoró ninguna consulta.
+  - Un índice cubriente `(clasificacion_covid_id, fecha_sintomas, paciente_id, fecha_defuncion, fecha_ingreso, tipo_paciente_id)`: aceleró Q01 unas 2.5 veces, pero **empeoró Q14 de ~4 ms a ~69 ms**. En el plan en árbol de Q14 con ese índice aparece un anti-join con bucles anidados por `fk_caso_paciente`; no determiné por qué el optimizador cambió de plan. Por eso se descartó.
+- **Hallazgos de la medición:**
+  1. **Un índice puede empeorar otra consulta** (Q14): hay que medir todas, no solo las que se quería acelerar.
+  2. **Q02 tiene un plan inestable, independiente de los índices nuevos.** Tras `ANALYZE TABLE`, el optimizador eligió `ref fk_caso_paciente` (~290 ms) en 7 de 8 repeticiones y `ALL` (~115 ms) en una. Con una muestra de estadísticas 10 veces mayor, el plan lento se volvió estable en las 8. La pista `JOIN_ORDER(c, p, m)` no lo estabilizó. Causa no determinada. Por eso `optimizar.py` informa si la consulta usa un índice nuevo: una diferencia de tiempo sin eso no se atribuye al índice.
+  3. **No se puede borrar el índice nuevo para volver al "antes".** Como empieza por `clasificacion_covid_id`, MySQL reemplaza el índice implícito de la llave foránea por el nuevo, y al intentar borrarlo responde `ERROR 1553: Cannot drop index ... needed in a foreign key constraint`. Por eso la comparación se hace con `INVISIBLE`.
