@@ -40,3 +40,8 @@ FROM (
     JOIN paciente p ON p.id = ce.paciente_id
     GROUP BY ce.enfermedad_id, p.municipio_id, YEARWEEK(ce.fecha_sintomas, 3)
 ) s;
+
+-- Casos con COVID-19 confirmado (clasificacion 1, 2 o 3). Vista simple (sin UNION), por eso
+-- MySQL la fusiona con la consulta y puede usar los indices de caso (D-31).
+CREATE OR REPLACE VIEW v_caso_covid AS
+SELECT * FROM caso WHERE clasificacion_covid_id IN (1, 2, 3);
