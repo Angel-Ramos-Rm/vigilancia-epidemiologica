@@ -319,3 +319,5 @@ PARTITION BY RANGE (YEAR(fecha_evento)) (
     PARTITION p2027 VALUES LESS THAN (2028),
     PARTITION pmax  VALUES LESS THAN MAXVALUE
 );
+
+-- fin del esquema
