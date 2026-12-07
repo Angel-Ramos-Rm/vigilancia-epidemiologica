@@ -26,7 +26,8 @@ vigilancia-epidemiologica/
 │   ├── consultas_resultados.md        # Tiempos de ejecución, salidas e interpretaciones (Q01-Q18)
 │   ├── decisiones.md                  # Bitácora de 30 decisiones de diseño y supuestos (D-01 a D-30)
 │   ├── diagrama_er.md                 # Modelo entidad-relación documentado
-│   └── optimizacion.md                # Planes de ejecución EXPLAIN y tiempos antes/después
+│   ├── informe_vigilancia_epidemiologica.pdf # Documento teórico y metodológico 
+│   └── optimizacion.md
 ├── etl/
 │   ├── cargar_covid.py                # Extractor en streaming e invocador transaccional del ETL
 │   ├── requirements.txt               # Dependencias del ETL (pymysql)
