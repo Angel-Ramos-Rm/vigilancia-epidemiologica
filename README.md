@@ -190,4 +190,4 @@ python analisis/ajuste_sir.py --desde 202027 --hasta 202046 --gamma 1.0 --s0 0.8
 * [x] Roles y privilegios por perfil de usuario (`sql/06_roles.sql`)
 * [x] 18 consultas analíticas documentadas e interpretadas (`consultas/consultas.sql`, `docs/consultas_resultados.md`)
 * [x] Script de ajuste numérico SIR (`analisis/ajuste_sir.py`) y análisis de sensibilidad sobre datos reales (`analisis/resultados_sir.md`)
-* [ ] Informe técnico final
+* [x] Informe técnico final
