@@ -12,39 +12,87 @@ Sistema de base de datos relacional en **MySQL 8.0** (desplegado sobre Docker) p
 
 ```text
 vigilancia-epidemiologica/
-├── analisis/
-│   ├── ajuste_sir.py                  # Ajuste numérico del modelo SIR sobre v_serie_semanal
-│   ├── requirements.txt               # Dependencias de modelado (numpy, scipy, matplotlib, pymysql)
-│   ├── resultados_sir.md              # Tabla de sensibilidad de R0 y lectura epidemiológica (2020)
-│   └── sir_2020_*.png                 # Gráficas de ajuste y sensibilidad por ola
-├── consultas/
-│   └── consultas.sql                  # 18 consultas analíticas (CTEs, ventanas, JOINs, subconsultas)
-├── datos/
-│   ├── catalogos/                     # Catálogos oficiales DGE en CSV (entidades, municipios, pruebas)
-│   └── generar_catalogos_sql.py       # Generador de sql/02_catalogos.sql por lotes
-├── docs/
-│   ├── consultas_resultados.md        # Tiempos de ejecución, salidas e interpretaciones (Q01-Q18)
-│   ├── decisiones.md                  # Bitácora de 30 decisiones de diseño y supuestos (D-01 a D-30)
-│   ├── diagrama_er.md                 # Modelo entidad-relación documentado
-│   ├── informe_vigilancia_epidemiologica.pdf # Documento teórico y metodológico 
-│   └── optimizacion.md
-├── etl/
-│   ├── cargar_covid.py                # Extractor en streaming e invocador transaccional del ETL
-│   ├── requirements.txt               # Dependencias del ETL (pymysql)
-│   └── transformar.sql                # Validación, deduplicación y carga masiva desde stg_covid
-├── sql/
-│   ├── 01_schema.sql                  # 20 tablas en 3FN, restricciones CHECK/UNIQUE/FK y particiones
-│   ├── 02_catalogos.sql               # 32 estados, 2,465 municipios y catálogos clínicos oficiales
-│   ├── 03_vistas.sql                  # Vistas v_caso_enfermedad, v_caso_covid y v_serie_semanal
-│   ├── 04_indices.sql                 # Índices secundarios evaluados con EXPLAIN
-│   ├── 05_procedimientos_triggers.sql # Validación de fechas futuras, bitácora JSON y SPs atómicos
-│   └── 06_roles.sql                   # Roles (admin, etl, capturista, analista) y privilegios
-├── tests/
-│   └── pruebas_integridad.sql         # Batería de pruebas negativas y de cascada con ROLLBACK
-├── .env.example                       # Plantilla de variables de entorno para Docker y Python
-├── docker-compose.yml                 # Servicio MySQL 8.0 enlazado a 127.0.0.1:3306
-├── Makefile                           # Automatización de tareas para sistemas Unix
-└── README.md
+├── analisis
+│   ├── ajuste_sir.py
+│   ├── requirements.txt
+│   ├── resultados_sir.md
+│   ├── sir_2020_A_g0.7.png
+│   ├── sir_2020_A_g1.4.png
+│   ├── sir_2020_A.png
+│   ├── sir_2020_B_s0.7.png
+│   ├── sir_2020_B_s0.85.png
+│   ├── sir_2020_B_s1.0.png
+│   ├── sir_2020_completo.png
+│   ├── sir_2020_g0.7.png
+│   ├── sir_2020_g1.0.png
+│   └── sir_2020_g1.4.png
+├── consultas
+│   └── consultas.sql
+├── datos
+│   ├── catalogos
+│   │   ├── clasificacion_final_covid.csv
+│   │   ├── clasificacion_final_flu.csv
+│   │   ├── entidades.csv
+│   │   ├── municipios.csv
+│   │   ├── nacionalidad.csv
+│   │   ├── origen.csv
+│   │   ├── resultado_antigeno.csv
+│   │   ├── resultado_lab.csv
+│   │   ├── resultado_pcr.csv
+│   │   ├── sector.csv
+│   │   ├── sexo.csv
+│   │   ├── si_no.csv
+│   │   └── tipo_paciente.csv
+│   ├── generar_catalogos_sql.py
+│   └── raw
+│       ├── 240708 Catalogos.xlsx
+│       ├── 240708 Descriptores_.xlsx
+│       ├── Actualizaciones en la presentación de información referente a casos de COVID.pdf
+│       ├── catalogos
+│       │   ├── clasificacion_final_covid.csv
+│       │   ├── clasificacion_final_flu.csv
+│       │   ├── entidades.csv
+│       │   ├── municipios.csv
+│       │   ├── nacionalidad.csv
+│       │   ├── origen.csv
+│       │   ├── resultado_antigeno.csv
+│       │   ├── resultado_lab.csv
+│       │   ├── resultado_pcr.csv
+│       │   ├── sector.csv
+│       │   ├── sexo.csv
+│       │   ├── si_no.csv
+│       │   └── tipo_paciente.csv
+│       ├── catalogos_dge.zip
+│       ├── COVID19MEXICO2020.csv
+│       ├── COVID19MEXICO2020.zip
+│       ├── COVID19MEXICO.csv
+│       ├── covid.zip
+│       └── diccionario_datos_abiertos.zip
+├── docker-compose.yml
+├── docs
+│   ├── bitacora_desarrollo_vigilancia.pdf
+│   ├── consultas_resultados.md
+│   ├── decisiones.md
+│   ├── diagrama_er.md
+│   ├── documento_teorico.md
+│   └── optimizacion.md
+├── etl
+│   ├── cargar_covid.py
+│   ├── __pycache__
+│   │   └── cargar_covid.cpython-310.pyc
+│   ├── requirements.txt
+│   └── transformar.sql
+├── Makefile
+├── README.md
+├── sql
+│   ├── 01_schema.sql
+│   ├── 02_catalogos.sql
+│   ├── 03_vistas.sql
+│   ├── 04_indices.sql
+│   ├── 05_procedimientos_triggers.sql
+│   └── 06_roles.sql
+└── tests
+    └── pruebas_integridad.sql
 ```
 
 ## Requisitos previos
